@@ -1,0 +1,1490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>共创点预估模型</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --primary: #4f46e5;
+      --primary-dark: #4338ca;
+      --primary-light: #eef2ff;
+      --teal: #0d9488;
+      --teal-light: #f0fdfa;
+      --radius: 14px;
+      --shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 24px 16px 60px;
+    }
+
+    .container { max-width: 1400px; margin: 0 auto; }
+
+    .stack { display: flex; flex-direction: column; gap: 18px; }
+
+    .model-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .model-grid { grid-template-columns: 1fr; } }
+
+    header { text-align: left; margin-bottom: 22px; }
+    header h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; }
+    header p { color: var(--muted); margin-top: 6px; font-size: 14px; }
+
+    .formula {
+      margin-top: 14px;
+      display: inline-block;
+      background: var(--primary-light);
+      border: 1px solid #c7d2fe;
+      color: var(--primary-dark);
+      border-radius: 10px;
+      padding: 8px 16px;
+      font-family: "SFMono-Regular", Consolas, "Courier New", monospace;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+
+    .formula-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    .formula-row .formula { margin-top: 0; }
+    .formula.teal {
+      background: var(--teal-light);
+      border-color: #99f6e4;
+      color: #0f766e;
+    }
+
+    .mode-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+    .mode-label { font-size: 13px; font-weight: 600; color: var(--muted); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .card-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--primary);
+    }
+    .badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: var(--primary-light);
+      color: var(--primary-dark);
+    }
+
+    .card-sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+
+    .model-card { border-top: 3px solid var(--accent, var(--primary)); }
+    .model-card .card-title { color: var(--accent, var(--primary)); }
+    .model-card .badge { background: var(--accent-light, var(--primary-light)); color: var(--accent-dark, var(--primary-dark)); }
+    .model-card.access-dur {
+      --accent: var(--teal);
+      --accent-light: var(--teal-light);
+      --accent-dark: #0f766e;
+    }
+    .model-card.access-dur .field input:focus {
+      border-color: var(--teal);
+      box-shadow: 0 0 0 3px rgba(13, 148, 136, .12);
+    }
+
+    .point-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .point-grid { grid-template-columns: 1fr; } }
+    .point-col { min-width: 0; --accent: var(--primary); }
+    .point-col.access-dur { --accent: var(--teal); }
+    .point-col .sub-title {
+      margin: 0 0 12px;
+      padding-top: 0;
+      border-top: none;
+      color: var(--accent, var(--primary));
+    }
+    .point-col .point-unit { font-size: 12px; font-weight: 400; color: var(--muted); }
+    .point-col .field input:focus {
+      border-color: var(--accent, var(--primary));
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, .12);
+    }
+    .point-col.access-dur .field input:focus {
+      border-color: var(--teal);
+      box-shadow: 0 0 0 3px rgba(13, 148, 136, .12);
+    }
+
+    /* 单点预估：每列 3 行 */
+    .point-rows { display: flex; flex-direction: column; gap: 10px; }
+    /* 反推：空行与已填行保持等高，输入时不跳动 */
+    .point-rows.rev-rows .point-row { min-height: 71px; }
+    .point-row {
+      display: grid;
+      grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.15fr);
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fbfcfe;
+    }
+    .point-row .point-idx {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent, var(--primary));
+      text-align: center;
+    }
+    .point-row input {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .point-row input:focus {
+      outline: none;
+      border-color: var(--accent, var(--primary));
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, .12);
+    }
+    .point-col.access-dur .point-row input:focus {
+      border-color: var(--teal);
+      box-shadow: 0 0 0 3px rgba(13, 148, 136, .12);
+    }
+    .point-out { text-align: right; min-width: 0; }
+    .point-out .val {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: var(--accent, var(--primary));
+      font-variant-numeric: tabular-nums;
+    }
+    .point-out .val.muted { color: var(--muted); font-weight: 500; }
+    .point-out .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .field { margin-bottom: 14px; }
+    .field:last-child { margin-bottom: 0; }
+    .scale-field {
+      padding-bottom: 14px;
+      margin-bottom: 14px;
+      border-bottom: 1px dashed var(--border);
+    }
+    .field label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #374151;
+    }
+    .field label .unit { font-weight: 400; color: var(--muted); font-size: 12px; }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 15px;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .field input:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, .12);
+    }
+
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 11px 22px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    .btn-outline:hover { border-color: var(--primary); color: var(--primary); }
+
+    .type-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      width: 440px;
+      max-width: 100%;
+    }
+    .type-btn {
+      padding: 9px 10px;
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      text-align: center;
+      transition: all .15s;
+    }
+    .type-btn.active {
+      border-color: var(--primary);
+      background: var(--primary-light);
+      color: var(--primary-dark);
+    }
+
+    .sub-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #374151;
+      margin: 18px 0 12px;
+      padding-top: 14px;
+      border-top: 1px dashed var(--border);
+    }
+
+    .param-line {
+      display: grid;
+      grid-template-columns: 130px repeat(4, 1fr);
+      gap: 14px;
+      align-items: center;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+    }
+    .param-line .tag { font-size: 14px; font-weight: 700; color: var(--accent, var(--primary)); }
+    .param-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .param-item .label { font-size: 12px; color: var(--muted); }
+    .param-item .value {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: var(--accent, var(--primary));
+      word-break: break-all;
+    }
+    @media (max-width: 720px) {
+      .param-line { grid-template-columns: 1fr; gap: 8px; }
+    }
+
+    .model-summary { margin-bottom: 16px; }
+    .model-summary:last-child { margin-bottom: 0; }
+    .summary-note { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.7; }
+    .summary-note.warn { color: #b45309; }
+
+    .chart-wrap { margin-top: 10px; position: relative; height: 470px; }
+    .chart-wrap canvas { display: block; }
+    .chart-foot { text-align: right; margin-top: 12px; }
+
+    .chart-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    .chart-grid .chart-wrap { height: 400px; }
+    @media (max-width: 900px) {
+      .chart-grid { grid-template-columns: 1fr; }
+    }
+
+    .chart-block { min-width: 0; }
+    .chart-block .chart-tag {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+    .chart-block .chart-tag.play { color: var(--primary); }
+    .chart-block .chart-tag.dur { color: var(--teal); }
+    .chart-empty {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .chart-empty.show { display: flex; }
+
+    .bulk-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .bulk-row input[type="file"] {
+      flex: 1;
+      min-width: 200px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .bulk-summary { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .bulk-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .bulk-table th, .bulk-table td {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+    }
+    .bulk-table th { background: #f9fafb; font-weight: 600; }
+    .bulk-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .bulk-errors { margin-top: 12px; font-size: 12px; color: #ea580c; line-height: 1.7; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>共创点预估模型</h1>
+      <p>同一套曲线公式，游玩与时长采用各自的放大系数（可在参数卡中调整），分别按「总游玩人数」与「编辑时长」演算，两条曲线分开呈现</p>
+      <div class="formula-row">
+        <div class="formula">游玩：共创点 = LOG10(X + 1) × SQRT(a × X) × <span id="playFormulaScale">100000</span></div>
+        <div class="formula teal">时长：共创点 = LOG10(X + 1) × SQRT(a × X) × <span id="durFormulaScale">100000</span></div>
+      </div>
+      <div class="mode-bar">
+        <span class="mode-label">参数模式</span>
+        <div class="type-toggle">
+          <button class="type-btn active" id="btnSolve" onclick="setParamMode('solve')">由 Mmax + 锚点反解</button>
+          <button class="type-btn" id="btnDirect" onclick="setParamMode('direct')">直接指定 Xmax 与 a</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="stack">
+
+      <!-- 1. 两个模型并列 -->
+      <div class="model-grid">
+
+        <!-- 游玩共创点 -->
+        <div class="card model-card">
+          <div class="card-title">
+            游玩共创点
+            <span class="badge">按总游玩人数</span>
+          </div>
+          <div class="card-sub">总游玩人数以千人计（5000 千人 = 500 万人），放大系数见下方参数</div>
+
+          <div class="field scale-field">
+            <label>公式放大系数 <span class="unit">（点，产物总体量级；改动后请同步核对 Mmax / Xa / Ya）</span></label>
+            <input type="number" id="playScale" value="100000" step="1000" min="0.000001" oninput="scheduleRecalc()">
+          </div>
+
+          <div class="solve-fields">
+            <div class="field">
+              <label>单点最高游玩共创点 Mmax <span class="unit">（点）</span></label>
+              <input type="number" id="playMmax" value="1000000" step="10000" min="0" oninput="scheduleRecalc()">
+            </div>
+            <div class="field">
+              <label>总游玩人数达到 Xa 时 <span class="unit">（千人）</span></label>
+              <input type="number" id="playXa" value="10" step="0.1" min="0" oninput="scheduleRecalc()">
+            </div>
+            <div class="field">
+              <label>可获得游玩共创点 Ya <span class="unit">（点）</span></label>
+              <input type="number" id="playYa" value="10605" step="1" min="0" oninput="scheduleRecalc()">
+            </div>
+          </div>
+
+          <div class="direct-fields" style="display:none;">
+            <div class="field">
+              <label>Xmax <span class="unit">（千人，曲线在此处达到最高游玩共创点）</span></label>
+              <input type="number" id="playXmax" value="13207.61" step="1" min="0" oninput="scheduleRecalc()">
+            </div>
+            <div class="field">
+              <label>扶持系数 a</label>
+              <input type="number" id="playA" value="0.001036953" step="0.000000001" min="0" oninput="scheduleRecalc()">
+            </div>
+          </div>
+        </div>
+
+        <!-- 时长共创点 -->
+        <div class="card model-card access-dur">
+          <div class="card-title">
+            时长共创点
+            <span class="badge">按编辑时长</span>
+          </div>
+          <div class="card-sub">编辑时长以小时计，与游玩共创点共用同一套曲线公式，放大系数见下方参数</div>
+
+          <div class="field scale-field">
+            <label>公式放大系数 <span class="unit">（点，产物总体量级；改动后请同步核对 Mmax / Xa / Ya）</span></label>
+            <input type="number" id="durScale" value="100000" step="1000" min="0.000001" oninput="scheduleRecalc()">
+          </div>
+
+          <div class="solve-fields">
+            <div class="field">
+              <label>单点最高时长共创点 Mmax <span class="unit">（点）</span></label>
+              <input type="number" id="durMmax" value="1000000" step="10000" min="0" oninput="scheduleRecalc()">
+            </div>
+            <div class="field">
+              <label>编辑时长达到 Xa 时 <span class="unit">（小时）</span></label>
+              <input type="number" id="durXa" value="25" step="0.1" min="0" oninput="scheduleRecalc()">
+            </div>
+            <div class="field">
+              <label>可获得时长共创点 Ya <span class="unit">（点）</span></label>
+              <input type="number" id="durYa" value="10605" step="1" min="0" oninput="scheduleRecalc()">
+            </div>
+          </div>
+
+          <div class="direct-fields" style="display:none;">
+            <div class="field">
+              <label>Xmax <span class="unit">（小时，曲线在此处达到最高时长共创点）</span></label>
+              <input type="number" id="durXmax" value="96.34" step="0.01" min="0" oninput="scheduleRecalc()">
+            </div>
+            <div class="field">
+              <label>扶持系数 a</label>
+              <input type="number" id="durA" value="0.7253969814" step="0.0000000001" min="0" oninput="scheduleRecalc()">
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /model-grid -->
+
+      <!-- 1.5 中间计算参数 -->
+      <div class="card" id="summaryCard" style="display:none;">
+        <div class="card-title">中间计算参数</div>
+        <div id="summaryBox"></div>
+      </div>
+
+      <!-- 2. 目标共创点反推 -->
+      <div class="card">
+        <div class="card-title">按目标共创点反推</div>
+        <div class="card-sub">
+          输入目标共创点，反推达到该共创点所需的自变量；每列最多可填 5 个目标值，留空的行不参与计算
+        </div>
+        <div class="point-grid">
+          <div class="point-col">
+            <div class="sub-title">游玩共创点 <span class="point-unit">目标 → 总游玩人数（千人）</span></div>
+            <div class="point-rows rev-rows">
+              <div class="point-row">
+                <span class="point-idx">1</span>
+                <input type="number" id="playTarget1" value="" step="10000" min="0" placeholder="目标游玩共创点" oninput="runReverse('play')">
+                <div class="point-out" id="playRev1"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">2</span>
+                <input type="number" id="playTarget2" value="" step="10000" min="0" placeholder="目标游玩共创点" oninput="runReverse('play')">
+                <div class="point-out" id="playRev2"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">3</span>
+                <input type="number" id="playTarget3" value="" step="10000" min="0" placeholder="目标游玩共创点" oninput="runReverse('play')">
+                <div class="point-out" id="playRev3"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">4</span>
+                <input type="number" id="playTarget4" value="" step="10000" min="0" placeholder="目标游玩共创点" oninput="runReverse('play')">
+                <div class="point-out" id="playRev4"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">5</span>
+                <input type="number" id="playTarget5" value="" step="10000" min="0" placeholder="目标游玩共创点" oninput="runReverse('play')">
+                <div class="point-out" id="playRev5"></div>
+              </div>
+            </div>
+          </div>
+          <div class="point-col access-dur">
+            <div class="sub-title">时长共创点 <span class="point-unit">目标 → 编辑时长（小时）</span></div>
+            <div class="point-rows rev-rows">
+              <div class="point-row">
+                <span class="point-idx">1</span>
+                <input type="number" id="durTarget1" value="" step="10000" min="0" placeholder="目标时长共创点" oninput="runReverse('dur')">
+                <div class="point-out" id="durRev1"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">2</span>
+                <input type="number" id="durTarget2" value="" step="10000" min="0" placeholder="目标时长共创点" oninput="runReverse('dur')">
+                <div class="point-out" id="durRev2"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">3</span>
+                <input type="number" id="durTarget3" value="" step="10000" min="0" placeholder="目标时长共创点" oninput="runReverse('dur')">
+                <div class="point-out" id="durRev3"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">4</span>
+                <input type="number" id="durTarget4" value="" step="10000" min="0" placeholder="目标时长共创点" oninput="runReverse('dur')">
+                <div class="point-out" id="durRev4"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">5</span>
+                <input type="number" id="durTarget5" value="" step="10000" min="0" placeholder="目标时长共创点" oninput="runReverse('dur')">
+                <div class="point-out" id="durRev5"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 单点预估 -->
+      <div class="card">
+        <div class="card-title">单点共创点预估</div>
+        <div class="card-sub">
+          每列最多可填 3 个数值，各自独立换算共创点并标注在下方曲线中；留空的行不参与计算
+        </div>
+        <div class="point-grid">
+          <div class="point-col">
+            <div class="sub-title">游玩共创点 <span class="point-unit">总游玩人数（千人）</span></div>
+            <div class="point-rows">
+              <div class="point-row">
+                <span class="point-idx">1</span>
+                <input type="number" id="playX1" value="10000" step="1000" min="0" placeholder="总游玩人数" oninput="runPointEstimate('play')">
+                <div class="point-out" id="playOut1"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">2</span>
+                <input type="number" id="playX2" value="" step="1000" min="0" placeholder="总游玩人数" oninput="runPointEstimate('play')">
+                <div class="point-out" id="playOut2"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">3</span>
+                <input type="number" id="playX3" value="" step="1000" min="0" placeholder="总游玩人数" oninput="runPointEstimate('play')">
+                <div class="point-out" id="playOut3"></div>
+              </div>
+            </div>
+          </div>
+          <div class="point-col access-dur">
+            <div class="sub-title">时长共创点 <span class="point-unit">编辑时长（小时）</span></div>
+            <div class="point-rows">
+              <div class="point-row">
+                <span class="point-idx">1</span>
+                <input type="number" id="durX1" value="100" step="10" min="0" placeholder="编辑时长" oninput="runPointEstimate('dur')">
+                <div class="point-out" id="durOut1"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">2</span>
+                <input type="number" id="durX2" value="" step="10" min="0" placeholder="编辑时长" oninput="runPointEstimate('dur')">
+                <div class="point-out" id="durOut2"></div>
+              </div>
+              <div class="point-row">
+                <span class="point-idx">3</span>
+                <input type="number" id="durX3" value="" step="10" min="0" placeholder="编辑时长" oninput="runPointEstimate('dur')">
+                <div class="point-out" id="durOut3"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 双曲线 -->
+      <div class="card">
+        <div class="card-title">游玩 / 时长 共创点变化曲线</div>
+        <div class="card-sub">
+          左图为游玩共创点（横轴：总游玩人数，万人），右图为时长共创点（横轴：编辑时长，小时）；圆点为单点预估填入的各点，小点为最高点与锚点
+        </div>
+        <div class="chart-grid">
+          <div class="chart-block">
+            <div class="chart-tag play">游玩共创点</div>
+            <div class="chart-wrap">
+              <canvas id="curveChartPlay"></canvas>
+              <div class="chart-empty" id="playChartEmpty">参数无效，暂无曲线</div>
+            </div>
+          </div>
+          <div class="chart-block">
+            <div class="chart-tag dur">时长共创点</div>
+            <div class="chart-wrap">
+              <canvas id="curveChartDur"></canvas>
+              <div class="chart-empty" id="durChartEmpty">参数无效，暂无曲线</div>
+            </div>
+          </div>
+        </div>
+        <div class="chart-foot">
+          <button class="btn btn-outline" onclick="exportExcel()">导出 Excel</button>
+        </div>
+      </div>
+
+      <!-- 5. 批量预估 -->
+      <div class="card">
+        <div class="card-title">离线数据批量预估</div>
+        <div class="card-sub">
+          上传 CSV / Excel 文件，必需字段：作者UID、玩法ID、玩法名；「总游玩人数（单位：千人）」与「编辑时长（单位：小时）」至少包含一列
+        </div>
+        <div class="bulk-row">
+          <input type="file" id="bulkFile" accept=".csv,.xlsx,.xls" onchange="handleBulkFile(event)">
+          <button class="btn btn-primary" id="bulkExportBtn" style="display:none;" onclick="exportBulk()">导出计算结果</button>
+        </div>
+        <div id="bulkResult"></div>
+      </div>
+
+    </div><!-- /stack -->
+  </div>
+
+  <script>
+    // ==================== 核心计算算法 ====================
+    const K = 1e-7;        // 增长率/衰减系数常数
+    const A_MIN = 1e-12;   // 系数 a 下界（越小曲线越平缓）
+    const A_MAX = 15;      // 系数 a 上界
+
+    // 自变量分段限高处理
+    function calcEffectiveX(X_raw, Xmax) {
+      if (X_raw <= 0.5 * Xmax) return X_raw;
+      return 0.5 * Xmax * (2 - Math.exp(-K * (X_raw - 0.5 * Xmax)));
+    }
+
+    // 共创点 = log10(X+1) * sqrt(a*X) * scale（scale 为放大系数，由参数卡配置）
+    function calcPoints(X_raw, Xmax, a, scale) {
+      const Xeff = calcEffectiveX(X_raw, Xmax);
+      if (Xeff <= 0) return 0;
+      return Math.log10(Xeff + 1) * Math.sqrt(a * Xeff) * scale;
+    }
+
+    // 根据 Mmax 与 a，二分查找 Xmax（使 共创点(Xmax) = Mmax）
+    function calculateXmax(Mmax, a, scale, maxIter = 300) {
+      if (a <= 0) throw new Error('系数 a 必须大于 0');
+      if (Mmax <= 0) throw new Error('Mmax 必须大于 0');
+
+      let lower = 0;
+      let upper = 1;
+      while (calcPoints(upper, upper, a, scale) < Mmax && upper < 1e16) {
+        upper *= 2;
+      }
+      if (upper >= 1e16) throw new Error('无法找到合适的 Xmax 上界，请检查参数');
+
+      for (let i = 0; i < maxIter; i++) {
+        const mid = (lower + upper) / 2;
+        if (calcPoints(mid, mid, a, scale) < Mmax) lower = mid; else upper = mid;
+      }
+      return (lower + upper) / 2;
+    }
+
+    // 反解系数 a：在 log10(a) 空间二分，使「X=Xmax 取 Mmax」与「X=Xa 取 Ya」同时成立
+    // （共创点(Xa) 随 a 单调递增，故可在对数空间稳定二分）
+    function solveSystem(Mmax, Xa, Ya, scale, maxIter = 80) {
+      if (Xa <= 0) throw new Error('Xa 必须大于 0');
+      if (Ya <= 0) throw new Error('Ya 必须大于 0');
+      if (Ya > Mmax) throw new Error('Ya 不能大于 Mmax');
+
+      function residual(logA) {
+        const a = Math.pow(10, logA);
+        return calcPoints(Xa, calculateXmax(Mmax, a, scale), a, scale) - Ya;
+      }
+
+      let lo = Math.log10(A_MIN);
+      let hi = Math.log10(A_MAX);
+
+      // 解超出可用区间时取边界值
+      if (residual(lo) >= 0) return { a: A_MIN, Xmax: calculateXmax(Mmax, A_MIN, scale), clamped: true };
+      if (residual(hi) <= 0) return { a: A_MAX, Xmax: calculateXmax(Mmax, A_MAX, scale), clamped: true };
+
+      for (let i = 0; i < maxIter; i++) {
+        const mid = (lo + hi) / 2;
+        if (residual(mid) < 0) lo = mid; else hi = mid;
+      }
+      const a = Math.pow(10, (lo + hi) / 2);
+      return { a: a, Xmax: calculateXmax(Mmax, a, scale), clamped: false };
+    }
+
+    // ==================== 工具函数 ====================
+    function readNum(id) {
+      const v = parseFloat(document.getElementById(id).value);
+      return isNaN(v) ? 0 : v;
+    }
+
+    function fmt(n, digits = 0) {
+      if (!isFinite(n)) return '-';
+      return Number(n).toLocaleString('zh-CN', {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits
+      });
+    }
+
+    // 紧凑数字：1.23 亿 / 456.78 万
+    function compact(n) {
+      const v = Math.abs(n);
+      if (v >= 1e8) return (n / 1e8).toFixed(2) + ' 亿';
+      if (v >= 1e4) return (n / 1e4).toFixed(2) + ' 万';
+      if (v >= 100) return fmt(n, 0);
+      return String(Number(Number(n).toFixed(2)));
+    }
+
+    // 系数 a 展示：极小时用科学计数法
+    function fmtA(a) {
+      if (a >= 1e-4) {
+        return a.toFixed(10).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+      }
+      return a.toExponential(4);
+    }
+
+    // 万人刻度：数值过小时保留小数，避免刻度重复
+    function wanTick(v) {
+      if (v >= 10) return fmt(v, 0);
+      if (v >= 1) return String(Number(v.toFixed(1)));
+      return String(Number(v.toFixed(3)));
+    }
+
+    // 单点 X 展示：整数不补小数位，非整数保留 2 位
+    function fmtX(v) {
+      return fmt(v, Number.isInteger(v) ? 0 : 2);
+    }
+
+    // 反推 X 展示：极小值保留 3 位有效数字，避免显示成 0.00
+    function fmtRevX(v) {
+      if (!(v > 0)) return '0';
+      if (v >= 0.01) return fmtX(v);
+      return String(Number(v.toPrecision(3)));
+    }
+
+    // 放大系数展示：整数带千分位，小于 1 时保留有效数字
+    function fmtScale(v) {
+      if (!isFinite(v) || v <= 0) return '?';
+      if (v >= 1) return Number.isInteger(v) ? fmt(v, 0) : String(Number(v.toFixed(2)));
+      return String(Number(v.toPrecision(4)));
+    }
+
+    // 小时刻度
+    function hourTick(v) {
+      if (v >= 100) return fmt(v, 0);
+      if (v >= 10) return String(Number(v.toFixed(1)));
+      return String(Number(v.toFixed(2)));
+    }
+
+    // 取「好看」的刻度间隔（1/2/2.5/5/10 × 10^n）
+    function niceStep(span, target = 6) {
+      if (!(span > 0)) return undefined;
+      const raw = span / target;
+      const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+      const norm = raw / mag;
+      const mult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+      return mult * mag;
+    }
+
+    // 坐标轴刻度（Y 轴：共创点）
+    function axisLabel(v) {
+      if (v >= 1e8) return Number((v / 1e8).toFixed(1)) + '亿';
+      if (v >= 1e4) return Number((v / 1e4).toFixed(1)) + '万';
+      return fmt(v, 0);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, function (ch) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+      });
+    }
+
+    // ==================== 模型定义 ====================
+    // play：按总游玩人数（输入千人，图中万人） · dur：按编辑时长（输入与图中均为小时）
+    // 公式放大系数不在此固定，统一由参数卡输入框（playScale / durScale）提供
+    const MODELS = {
+      play: {
+        key: 'play',
+        name: '游玩共创点',
+        xName: '总游玩人数',
+        inputUnit: '千人',
+        axisMin: 10,
+        toChart: function (x) { return x / 10; },
+        fromChart: function (v) { return v * 10; },
+        color: '#4f46e5',
+        fillColor: 'rgba(79,70,229,0.08)',
+        pointColor: '#dc2626',
+        markColor: '#0ea5e9',
+        axisTitle: '总游玩人数（万人）'
+      },
+      dur: {
+        key: 'dur',
+        name: '时长共创点',
+        xName: '编辑时长',
+        inputUnit: '小时',
+        axisMin: 1,
+        toChart: function (x) { return x; },
+        fromChart: function (v) { return v; },
+        color: '#0d9488',
+        fillColor: 'rgba(13,148,136,0.08)',
+        pointColor: '#ea580c',
+        markColor: '#f59e0b',
+        axisTitle: '编辑时长（小时）'
+      }
+    };
+    const MODEL_KEYS = ['play', 'dur'];
+
+    // ==================== 状态 ====================
+    const POINT_SLOTS = 3;             // 单点预估每列可填的个数
+    const REVERSE_SLOTS = 5;           // 反推每列可填的目标个数
+    let paramMode = 'solve';           // 'solve' 由 Mmax + 锚点反解 | 'direct' 直接指定 Xmax + a
+    const states = { play: null, dur: null };
+    const points = { play: new Array(POINT_SLOTS).fill(null), dur: new Array(POINT_SLOTS).fill(null) };
+    const chartInstances = { play: null, dur: null };
+
+    function setParamMode(mode) {
+      paramMode = mode;
+      document.getElementById('btnSolve').className = 'type-btn' + (mode === 'solve' ? ' active' : '');
+      document.getElementById('btnDirect').className = 'type-btn' + (mode === 'direct' ? ' active' : '');
+      document.querySelectorAll('.solve-fields').forEach(function (el) {
+        el.style.display = mode === 'solve' ? 'block' : 'none';
+      });
+      document.querySelectorAll('.direct-fields').forEach(function (el) {
+        el.style.display = mode === 'direct' ? 'block' : 'none';
+      });
+      recalc();
+    }
+
+    // 解析并校验单个模型的参数
+    function parseParams(key, silent) {
+      const m = MODELS[key];
+      const scale = readNum(key + 'Scale');
+      if (!(scale > 0)) {
+        if (!silent) alert(m.name + '：公式放大系数需大于 0');
+        return null;
+      }
+      if (paramMode === 'direct') {
+        const Xmax = readNum(key + 'Xmax');
+        const a = readNum(key + 'A');
+        const ok = Xmax > 0 && a > 0;
+        if (!ok && !silent) alert(m.name + '：Xmax 与扶持系数 a 均需大于 0');
+        if (!ok) return null;
+        return { mode: 'direct', Xmax: Xmax, a: a, scale: scale, mmax: calcPoints(Xmax, Xmax, a, scale), xa: 0, ya: 0 };
+      }
+      const mmax = readNum(key + 'Mmax');
+      const xa = readNum(key + 'Xa');
+      const ya = readNum(key + 'Ya');
+      const valid = mmax > 0 && xa > 0 && ya > 0 && ya <= mmax;
+      if (!valid && !silent) {
+        alert(m.name + '：Mmax、Xa、Ya 均需大于 0，且 Ya 不能大于 Mmax');
+      }
+      return valid ? { mode: 'solve', mmax: mmax, xa: xa, ya: ya, scale: scale } : null;
+    }
+
+    // 采样曲线
+    function sampleCurve(xAxisMax, Xmax, a, scale, N = 800) {
+      const data = [];
+      for (let i = 0; i <= N; i++) {
+        const x = xAxisMax * i / N;
+        data.push({ x: x, y: calcPoints(x, Xmax, a, scale) });
+      }
+      return data;
+    }
+
+    // 计算单个模型
+    function buildModel(key) {
+      const m = MODELS[key];
+      const p = parseParams(key, true);
+      if (!p) return null;
+      const scale = p.scale;
+      try {
+        let Xmax, a, clamped = false;
+        if (p.mode === 'direct') {
+          Xmax = p.Xmax;
+          a = p.a;
+        } else {
+          const solved = solveSystem(p.mmax, p.xa, p.ya, scale);
+          Xmax = solved.Xmax;
+          a = solved.a;
+          clamped = solved.clamped;
+          p.mmax = calcPoints(Xmax, Xmax, a, scale);
+        }
+        // 横轴上限 = 1.1 × Xmax（Xmax 处即最高点）
+        const xAxisMax = Math.max(m.axisMin, 1.1 * Xmax);
+        return { Xmax: Xmax, a: a, scale: scale, clamped: clamped, params: p, xAxisMax: xAxisMax, curve: sampleCurve(xAxisMax, Xmax, a, scale) };
+      } catch (e) {
+        console.warn(m.name + ' 计算失败：' + e.message);
+        return null;
+      }
+    }
+
+    // ==================== 计算 + 渲染 ====================
+    function recalc() {
+      MODEL_KEYS.forEach(function (key) {
+        states[key] = buildModel(key);
+        const st = states[key];
+        points[key].forEach(function (pt) {
+          if (pt) pt.p = st ? calcPoints(pt.x, st.Xmax, st.a, st.scale) : 0;
+        });
+      });
+      renderSummary();
+      MODEL_KEYS.forEach(renderPointResult);
+      MODEL_KEYS.forEach(runReverse);
+      renderFormulaScale();
+      renderChart();
+    }
+
+    // 顶部公式徽章上的放大系数跟随输入框
+    function renderFormulaScale() {
+      MODEL_KEYS.forEach(function (key) {
+        const el = document.getElementById(key + 'FormulaScale');
+        if (!el) return;
+        const v = readNum(key + 'Scale');
+        el.textContent = fmtScale(v);
+      });
+    }
+
+    let recalcTimer = null;
+    function scheduleRecalc() {
+      clearTimeout(recalcTimer);
+      recalcTimer = setTimeout(recalc, 250);
+    }
+
+    function runPointEstimate(key, skipChart) {
+      const st = states[key];
+      const list = [];
+      for (let i = 1; i <= POINT_SLOTS; i++) {
+        const el = document.getElementById(key + 'X' + i);
+        const raw = el ? el.value.trim() : '';
+        if (raw === '') { list.push(null); continue; }
+        let x = parseFloat(raw);
+        if (!isFinite(x)) { list.push(null); continue; }
+        if (x < 0) x = 0;
+        list.push({ slot: i, x: x, p: st ? calcPoints(x, st.Xmax, st.a, st.scale) : 0 });
+      }
+      points[key] = list;
+      renderPointResult(key);
+      if (!skipChart) renderChart();
+    }
+
+    function renderPointResult(key) {
+      const m = MODELS[key];
+      const known = !!states[key];
+      for (let i = 1; i <= POINT_SLOTS; i++) {
+        const el = document.getElementById(key + 'Out' + i);
+        if (!el) continue;
+        const pt = points[key][i - 1];
+        if (!pt) {
+          el.innerHTML = '<div class="val muted">—</div>';
+          continue;
+        }
+        if (!known) {
+          el.innerHTML = '<div class="val muted">参数无效</div>';
+          continue;
+        }
+        let meta = '精确值 ' + fmt(pt.p, 0) + ' 点';
+        if (key === 'play') meta += ' · ' + fmtX(pt.x / 10) + ' 万人';
+        el.innerHTML = '<div class="val">' + compact(pt.p) + ' 点</div><div class="meta">' + meta + '</div>';
+      }
+    }
+
+    // ==================== 反推（目标共创点 → 自变量） ====================
+    // calcPoints 随 X 单调不减，但 X 超过 Xmax/2 后增长极慢（Xeff 趋近 Xmax）；
+    // 故在 [0, 1e9] 上二分，上界处仍达不到目标即视为超出可达范围
+    function solvePointsInverse(target, Xmax, a, scale) {
+      if (!(target > 0)) return { status: 'empty' };
+      if (!(Xmax > 0) || !(a > 0) || !(scale > 0)) return { status: 'invalid' };
+      const valueAt = function (x) { return calcPoints(x, Xmax, a, scale); };
+      const X_CAP = 1e9;
+      let hi = Math.max(Xmax, 1);
+      let vi = valueAt(hi);
+      while (vi < target && hi < X_CAP) {
+        hi = Math.min(hi * 2, X_CAP);
+        vi = valueAt(hi);
+      }
+      if (vi < target) return { status: 'unreachable' };
+      let lo = 0;
+      for (let i = 0; i < 120; i++) {
+        const mid = (lo + hi) / 2;
+        if (valueAt(mid) < target) lo = mid; else hi = mid;
+      }
+      const x = (lo + hi) / 2;
+      return { status: 'ok', x: x, p: valueAt(x) };
+    }
+
+    function runReverse(key) {
+      for (let i = 1; i <= REVERSE_SLOTS; i++) renderReverseRow(key, i);
+    }
+
+    function renderReverseRow(key, i) {
+      const el = document.getElementById(key + 'Rev' + i);
+      if (!el) return;
+      const input = document.getElementById(key + 'Target' + i);
+      const raw = input ? input.value.trim() : '';
+      const target = raw === '' ? NaN : parseFloat(raw);
+      if (!isFinite(target)) {
+        el.innerHTML = '<div class="val muted">—</div>';
+        return;
+      }
+      const st = states[key];
+      const res = st
+        ? solvePointsInverse(target, st.Xmax, st.a, st.scale)
+        : { status: target > 0 ? 'invalid' : 'empty' };
+      if (res.status === 'invalid') {
+        el.innerHTML = '<div class="val muted">参数无效</div>';
+        return;
+      }
+      if (res.status === 'unreachable') {
+        el.innerHTML = '<div class="val muted">超出可达范围</div><div class="meta">目标高于曲线饱和上限</div>';
+        return;
+      }
+      if (res.status !== 'ok') {
+        el.innerHTML = '<div class="val muted">—</div>';
+        return;
+      }
+      let val, meta;
+      if (key === 'play') {
+        val = fmtRevX(res.x) + ' 千人';
+        meta = res.x >= 10
+          ? '≈ ' + fmtX(res.x / 10) + ' 万人'
+          : '≈ ' + fmtRevX(res.x * 1000) + ' 人';
+      } else {
+        val = fmtRevX(res.x) + ' 小时';
+        meta = '≈ ' + fmt(res.x * 60, Number.isInteger(res.x * 60) ? 0 : 2) + ' 分钟';
+      }
+      meta += (meta ? ' · ' : '') + '目标 ' + fmt(target, 0) + ' 点';
+      if (res.x > st.Xmax * 1.1) meta += ' · 接近饱和';
+      el.innerHTML = '<div class="val">' + val + '</div><div class="meta">' + meta + '</div>';
+    }
+
+    function renderSummary() {
+      const card = document.getElementById('summaryCard');
+      const box = document.getElementById('summaryBox');
+      let html = '';
+
+      MODEL_KEYS.forEach(function (key) {
+        const m = MODELS[key];
+        const st = states[key];
+        if (!st) {
+          html += '<div class="model-summary"><div class="param-line" style="--accent:#9ca3af;">' +
+            '<div class="tag">' + m.name + '</div>' +
+            '<div class="param-item" style="grid-column: span 4;"><span class="label">参数无效，暂无法生成曲线</span></div>' +
+            '</div></div>';
+          return;
+        }
+        const mmax = calcPoints(st.Xmax, st.Xmax, st.a, st.scale);
+        html += '<div class="model-summary">';
+        html += '<div class="param-line" style="--accent:' + m.color + ';">' +
+          '<div class="tag">' + m.name + '</div>' +
+          '<div class="param-item"><span class="label">Xmax（' + m.inputUnit + '）</span><span class="value">' + fmt(st.Xmax, 2) + '</span></div>' +
+          '<div class="param-item"><span class="label">扶持系数 a</span><span class="value">' + fmtA(st.a) + '</span></div>' +
+          '<div class="param-item"><span class="label">最高' + m.name + '（Xmax 处）</span><span class="value">' + fmt(mmax, 0) + ' 点</span></div>' +
+          '<div class="param-item"><span class="label">封顶起点（' + m.inputUnit + '）</span><span class="value">' + fmt(st.Xmax / 2, 2) + '</span></div>' +
+          '</div>';
+        if (st.clamped) {
+          html += '<div class="summary-note warn">当前锚点超出系数 a 的可解范围，已取边界值，曲线仅供参考。</div>';
+        }
+        html += '<div class="summary-note">公式：LOG10(X + 1) × SQRT(a × X) × ' + fmtScale(st.scale) + '</div>';
+        if (st.params.mode === 'solve') {
+          const xaDigits = Number.isInteger(st.params.xa) ? 0 : (Number.isInteger(st.params.xa * 10) ? 1 : 2);
+          html += '<div class="summary-note">反解校验：X = ' + fmt(st.params.xa, xaDigits) + ' ' + m.inputUnit +
+            ' → ' + fmt(calcPoints(st.params.xa, st.Xmax, st.a, st.scale), 2) + ' 点（目标 ' + fmt(st.params.ya, Number.isInteger(st.params.ya) ? 0 : 2) + ' 点）' +
+            ' · X = ' + fmt(st.Xmax, 2) + ' ' + m.inputUnit + ' → ' + fmt(mmax, 2) + ' 点（目标 ' + fmt(st.params.mmax, 0) + ' 点）</div>';
+        }
+        html += '</div>';
+      });
+
+      box.innerHTML = html;
+      card.style.display = (states.play || states.dur) ? 'block' : 'none';
+    }
+
+    // ==================== 图表（游玩 / 时长 各一张） ====================
+    function chartTooltipTitle(key, x) {
+      if (key === 'play') {
+        const thousand = x * 10;
+        return '总游玩人数 ' + wanTick(x) + ' 万人（' + fmt(thousand, Number.isInteger(thousand) ? 0 : 2) + ' 千人）';
+      }
+      return '编辑时长 ' + fmtX(x) + ' 小时';
+    }
+
+    function buildChartConfig(key) {
+      const m = MODELS[key];
+      const st = states[key];
+      const datasets = [];
+
+      datasets.push({
+        type: 'line',
+        label: m.name,
+        data: st.curve.map(function (pt) { return { x: m.toChart(pt.x), y: pt.y }; }),
+        borderColor: m.color,
+        backgroundColor: m.fillColor,
+        fill: true,
+        tension: 0.25,
+        pointRadius: 0,
+        borderWidth: 3,
+        _legend: true
+      });
+
+      const singlePts = points[key].filter(function (pt) { return !!pt; });
+      if (singlePts.length) {
+        datasets.push({
+          type: 'scatter',
+          label: m.name + ' · 单点预估',
+          data: singlePts.map(function (pt) { return { x: m.toChart(pt.x), y: pt.p, _slot: pt.slot }; }),
+          backgroundColor: m.pointColor,
+          borderColor: '#ffffff',
+          borderWidth: 2,
+          pointRadius: 7,
+          pointHoverRadius: 9,
+          showLine: false,
+          _legend: false
+        });
+      }
+
+      const marks = [{ x: m.toChart(st.Xmax), y: calcPoints(st.Xmax, st.Xmax, st.a, st.scale) }];
+      if (st.params.mode === 'solve') {
+        marks.push({ x: m.toChart(st.params.xa), y: calcPoints(st.params.xa, st.Xmax, st.a, st.scale) });
+      }
+      datasets.push({
+        type: 'scatter',
+        label: m.name + ' · ' + (st.params.mode === 'solve' ? '锚点/最高点' : '最高点'),
+        data: marks,
+        backgroundColor: m.markColor,
+        borderColor: '#ffffff',
+        borderWidth: 2,
+        pointRadius: 5,
+        pointHoverRadius: 7,
+        showLine: false,
+        _legend: false
+      });
+
+      return {
+        type: 'line',
+        data: { datasets: datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'nearest', intersect: false },
+          plugins: {
+            legend: {
+              labels: {
+                usePointStyle: true,
+                boxWidth: 8,
+                font: { size: 12 },
+                filter: function (item, data) {
+                  return data.datasets[item.datasetIndex]._legend !== false;
+                }
+              }
+            },
+            tooltip: {
+              callbacks: {
+                title: function (items) {
+                  return chartTooltipTitle(key, items[0].parsed.x);
+                },
+                label: function (ctx) {
+                  const raw = ctx.raw || {};
+                  const label = raw._slot ? ('单点 ' + raw._slot) : (ctx.dataset.label || '共创点');
+                  return label + '：' + fmt(ctx.parsed.y, 0) + ' 点（' + compact(ctx.parsed.y) + '）';
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              type: 'linear',
+              position: 'bottom',
+              min: 0,
+              max: m.toChart(st.xAxisMax),
+              title: { display: true, text: m.axisTitle, color: m.color, font: { size: 13, weight: '600' } },
+              ticks: {
+                maxTicksLimit: 10,
+                color: m.color,
+                includeBounds: false,
+                callback: function (v) { return key === 'play' ? wanTick(v) : hourTick(v); }
+              },
+              // 自行生成整齐刻度（Chart.js 对 stepSize 会二次重采样，导致出现 242 这类刻度）
+              afterBuildTicks: function (axis) {
+                const step = niceStep(axis.max - axis.min);
+                if (!step) return;
+                const ticks = [];
+                for (let v = axis.min; v <= axis.max + step * 1e-6; v += step) {
+                  ticks.push({ value: v });
+                }
+                axis.ticks = ticks;
+              },
+              grid: { color: 'rgba(0,0,0,0.05)' }
+            },
+            y: {
+              beginAtZero: true,
+              title: { display: true, text: '共创点', font: { size: 13 } },
+              ticks: { maxTicksLimit: 8, callback: function (v) { return axisLabel(v); } }
+            }
+          }
+        }
+      };
+    }
+
+    function renderChart() {
+      MODEL_KEYS.forEach(function (key) {
+        const canvasId = key === 'play' ? 'curveChartPlay' : 'curveChartDur';
+        const canvas = document.getElementById(canvasId);
+        const empty = document.getElementById(key + 'ChartEmpty');
+        if (chartInstances[key]) {
+          chartInstances[key].destroy();
+          chartInstances[key] = null;
+        }
+        const st = states[key];
+        if (!st) {
+          canvas.style.display = 'none';
+          empty.classList.add('show');
+          return;
+        }
+        canvas.style.display = 'block';
+        empty.classList.remove('show');
+        chartInstances[key] = new Chart(canvas, buildChartConfig(key));
+      });
+    }
+
+    // ==================== 导出 Excel ====================
+    function exportExcel() {
+      const keys = MODEL_KEYS.filter(function (k) { return states[k]; });
+      if (!keys.length) {
+        alert('请先填写有效参数生成曲线，再导出 Excel');
+        return;
+      }
+
+      // Sheet1 参数组合
+      const sheet1 = [['共创点预估模型 - 参数组合'], [], ['模型', '参数项', '数值']];
+      keys.forEach(function (key) {
+        const m = MODELS[key];
+        const st = states[key];
+        const p = st.params;
+        sheet1.push([m.name, '输入方式', p.mode === 'direct' ? '直接指定 Xmax 与 a' : '由 Mmax + 锚点反解']);
+        sheet1.push([m.name, '公式放大系数', st.scale]);
+        sheet1.push([m.name, 'Xmax（' + m.inputUnit + '）', Number(st.Xmax.toFixed(4))]);
+        sheet1.push([m.name, '扶持系数 a', Number(st.a.toPrecision(12))]);
+        sheet1.push([m.name, '最高' + m.name + '（Xmax 处，点）', Number(calcPoints(st.Xmax, st.Xmax, st.a, st.scale).toFixed(2))]);
+        if (p.mode === 'solve') {
+          sheet1.push([m.name, '目标最高' + m.name + ' Mmax（点）', Number(Number(p.mmax).toFixed(2))]);
+          sheet1.push([m.name, '锚点：' + m.xName + ' Xa（' + m.inputUnit + '）', p.xa]);
+          sheet1.push([m.name, '锚点：可获得' + m.name + ' Ya（点）', p.ya]);
+          sheet1.push([m.name, 'Xa 处校验（点）', Number(calcPoints(p.xa, st.Xmax, st.a, st.scale).toFixed(2))]);
+        }
+        points[key].forEach(function (pt, i) {
+          if (!pt) return;
+          sheet1.push([m.name, '单点 ' + (i + 1) + '：' + m.xName + ' X（' + m.inputUnit + '）', pt.x]);
+          sheet1.push([m.name, '单点 ' + (i + 1) + '：' + m.name + '（点）', Number(pt.p.toFixed(2))]);
+        });
+        sheet1.push([]);
+      });
+
+      // Sheet2 中间计算参数
+      const sheet2 = [['共创点预估模型 - 中间计算参数'], [], ['模型', '指标', '数值']];
+      keys.forEach(function (key) {
+        const m = MODELS[key];
+        const st = states[key];
+        sheet2.push([m.name, 'Xmax（' + m.inputUnit + '，此处共创点最高）', Number(st.Xmax.toFixed(4))]);
+        sheet2.push([m.name, '扶持系数 a', Number(st.a.toPrecision(12))]);
+        sheet2.push([m.name, '最高' + m.name + '（Xmax 处，点）', Number(calcPoints(st.Xmax, st.Xmax, st.a, st.scale).toFixed(2))]);
+        sheet2.push([m.name, '封顶起点（' + m.inputUnit + '）', Number((st.Xmax / 2).toFixed(4))]);
+        sheet2.push([m.name, '封顶起点处共创点（点）', Number(calcPoints(st.Xmax / 2, st.Xmax, st.a, st.scale).toFixed(2))]);
+        sheet2.push([m.name, '公式放大系数', st.scale]);
+        sheet2.push([m.name, '公式', 'LOG10(X+1) * SQRT(a*X) * ' + st.scale]);
+        sheet2.push([]);
+      });
+      sheet2.push(['公共', '衰减系数 k', K]);
+
+      // Sheet3 曲线数据（两个模型按行对齐）
+      const sheet3 = [['总游玩人数 X（千人）', '游玩共创点', '编辑时长 X（小时）', '时长共创点']];
+      const playCurve = states.play ? states.play.curve : [];
+      const durCurve = states.dur ? states.dur.curve : [];
+      const n = Math.max(playCurve.length, durCurve.length);
+      for (let i = 0; i < n; i++) {
+        const row = [];
+        row.push(playCurve[i] ? Number(playCurve[i].x.toFixed(2)) : '');
+        row.push(playCurve[i] ? Number(playCurve[i].y.toFixed(2)) : '');
+        row.push(durCurve[i] ? Number(durCurve[i].x.toFixed(2)) : '');
+        row.push(durCurve[i] ? Number(durCurve[i].y.toFixed(2)) : '');
+        sheet3.push(row);
+      }
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheet1), '参数组合');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheet2), '中间计算参数');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheet3), '曲线数据');
+      XLSX.writeFile(wb, '共创点预估结果.xlsx');
+    }
+
+    // ==================== 批量预估 ====================
+    let bulkResults = [];
+    let bulkFileName = '';
+    let bulkCols = { play: false, dur: false };
+
+    function handleBulkFile(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      if (!states.play && !states.dur) { alert('请先填写参数生成曲线，再上传数据'); return; }
+      bulkFileName = file.name.replace(/\.[^.]+$/, '');
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+          processBulkRows(rows);
+        } catch (err) {
+          alert('文件解析失败：' + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function processBulkRows(rows) {
+      if (!rows || rows.length < 2) { alert('文件为空或缺少数据行'); return; }
+      const header = rows[0].map(function (h) { return String(h).trim(); });
+      const findIdx = function (keys) {
+        return header.findIndex(function (h) {
+          const lh = h.toLowerCase();
+          return keys.some(function (k) { return lh.includes(k.toLowerCase()); });
+        });
+      };
+      const idx = {
+        uid: findIdx(['作者uid', 'uid']),
+        id: findIdx(['玩法id']),
+        playName: findIdx(['玩法名']),
+        playX: findIdx(['总游玩人数', '有效用户数']),
+        durX: findIdx(['编辑时长'])
+      };
+      if (idx.uid < 0 || idx.id < 0 || idx.playName < 0) {
+        alert('表头缺少必要字段，请确认包含：作者UID、玩法ID、玩法名');
+        return;
+      }
+      if (idx.playX < 0 && idx.durX < 0) {
+        alert('表头需至少包含「总游玩人数（单位：千人）」或「编辑时长（单位：小时）」其中一列');
+        return;
+      }
+
+      const results = [];
+      const errors = [];
+      for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        const uid = String(row[idx.uid] == null ? '' : row[idx.uid]).trim();
+        const id = String(row[idx.id] == null ? '' : row[idx.id]).trim();
+        const playName = String(row[idx.playName] == null ? '' : row[idx.playName]).trim();
+
+        const pRaw = idx.playX >= 0 ? row[idx.playX] : null;
+        const dRaw = idx.durX >= 0 ? row[idx.durX] : null;
+        const pEmpty = pRaw === '' || pRaw == null;
+        const dEmpty = dRaw === '' || dRaw == null;
+        if (uid === '' && id === '' && playName === '' && pEmpty && dEmpty) continue;
+
+        const rec = { uid: uid, id: id, playName: playName, playX: null, playP: null, durX: null, durP: null };
+        const bad = [];
+
+        if (!pEmpty) {
+          const v = parseFloat(pRaw);
+          if (isNaN(v) || v < 0) bad.push('总游玩人数无效「' + pRaw + '」');
+          else {
+            rec.playX = v;
+            if (states.play) rec.playP = calcPoints(v, states.play.Xmax, states.play.a, states.play.scale);
+          }
+        }
+        if (!dEmpty) {
+          const v = parseFloat(dRaw);
+          if (isNaN(v) || v < 0) bad.push('编辑时长无效「' + dRaw + '」');
+          else {
+            rec.durX = v;
+            if (states.dur) rec.durP = calcPoints(v, states.dur.Xmax, states.dur.a, states.dur.scale);
+          }
+        }
+
+        if (bad.length) {
+          errors.push('第 ' + (i + 1) + ' 行：' + bad.join('；'));
+          continue;
+        }
+        if (rec.playX == null && rec.durX == null) {
+          errors.push('第 ' + (i + 1) + ' 行：总游玩人数与编辑时长均为空');
+          continue;
+        }
+        results.push(rec);
+      }
+
+      if (results.length === 0) {
+        alert('没有成功解析出任何数据行。\n' + errors.slice(0, 5).join('\n'));
+        return;
+      }
+      bulkResults = results;
+      bulkCols = { play: idx.playX >= 0 && !!states.play, dur: idx.durX >= 0 && !!states.dur };
+      renderBulkResult(results, errors);
+    }
+
+    function fmtNum(v) {
+      return Number.isInteger(v) ? fmt(v, 0) : fmt(v, 2);
+    }
+
+    function renderBulkResult(results, errors) {
+      const el = document.getElementById('bulkResult');
+      let html = '<div class="bulk-summary">共成功解析 <b>' + results.length + '</b> 条记录';
+      if (errors.length) html += '，跳过 ' + errors.length + ' 条';
+      html += '</div>';
+
+      let head = '<th>作者UID</th><th>玩法ID</th><th>玩法名</th>';
+      if (bulkCols.play) head += '<th class="num">总游玩人数（千人）</th><th class="num">预估游玩共创点</th>';
+      if (bulkCols.dur) head += '<th class="num">编辑时长（小时）</th><th class="num">预估时长共创点</th>';
+      html += '<table class="bulk-table"><thead><tr>' + head + '</tr></thead><tbody>';
+
+      for (const r of results) {
+        let tr = '<tr><td>' + escapeHtml(r.uid) + '</td><td>' + escapeHtml(r.id) + '</td><td>' + escapeHtml(r.playName) + '</td>';
+        if (bulkCols.play) {
+          tr += '<td class="num">' + (r.playX == null ? '—' : fmtNum(r.playX)) + '</td>';
+          tr += '<td class="num">' + (r.playP == null ? '—' : fmt(r.playP, 0)) + '</td>';
+        }
+        if (bulkCols.dur) {
+          tr += '<td class="num">' + (r.durX == null ? '—' : fmtNum(r.durX)) + '</td>';
+          tr += '<td class="num">' + (r.durP == null ? '—' : fmt(r.durP, 0)) + '</td>';
+        }
+        html += tr + '</tr>';
+      }
+      html += '</tbody></table>';
+
+      if (errors.length) {
+        html += '<div class="bulk-errors">' + errors.slice(0, 10).map(escapeHtml).join('<br>') +
+          (errors.length > 10 ? '<br>…共 ' + errors.length + ' 条错误' : '') + '</div>';
+      }
+      el.innerHTML = html;
+      document.getElementById('bulkExportBtn').style.display = 'inline-block';
+    }
+
+    function exportBulk() {
+      if (!bulkResults.length) { alert('请先上传并计算数据'); return; }
+
+      const sheet1 = [['模型', '参数项', '数值']];
+      MODEL_KEYS.forEach(function (key) {
+        const st = states[key];
+        if (!st) return;
+        const m = MODELS[key];
+        sheet1.push([m.name, '公式放大系数', st.scale]);
+        sheet1.push([m.name, 'Xmax（' + m.inputUnit + '）', Number(st.Xmax.toFixed(4))]);
+        sheet1.push([m.name, '扶持系数 a', Number(st.a.toPrecision(12))]);
+        sheet1.push([m.name, '最高' + m.name + '（Xmax 处，点）', Number(calcPoints(st.Xmax, st.Xmax, st.a, st.scale).toFixed(2))]);
+      });
+
+      const head = ['作者UID', '玩法ID', '玩法名'];
+      if (bulkCols.play) head.push('总游玩人数（单位：千人）', '预估游玩共创点');
+      if (bulkCols.dur) head.push('编辑时长（单位：小时）', '预估时长共创点');
+      const sheet2 = [head];
+      for (const r of bulkResults) {
+        const row = [r.uid, r.id, r.playName];
+        if (bulkCols.play) {
+          row.push(r.playX == null ? '' : r.playX);
+          row.push(r.playP == null ? '' : Number(r.playP.toFixed(2)));
+        }
+        if (bulkCols.dur) {
+          row.push(r.durX == null ? '' : r.durX);
+          row.push(r.durP == null ? '' : Number(r.durP.toFixed(2)));
+        }
+        sheet2.push(row);
+      }
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheet1), '模型参数');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheet2), '计算结果');
+      XLSX.writeFile(wb, (bulkFileName || '离线数据批量预估') + '_计算结果.xlsx');
+    }
+
+    // ==================== 初始化 ====================
+    window.addEventListener('load', function () {
+      recalc();
+      MODEL_KEYS.forEach(function (key) { runPointEstimate(key, true); });
+      renderChart();
+    });
+  </script>
+</body>
+</html>
